@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:uuid/uuid.dart';
 import '../models/novel.dart';
 import '../models/reader_settings.dart';
@@ -37,6 +38,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
   int _speedWordIdx = 0;
   int _currentPage = 0;
   int _sessionSeconds = 0;
+  bool _loadingOnlineChapter = false;
+  String? _onlineError;
   Timer? _sessionTimer;
   Timer? _autoTurnTimer;
   Timer? _speedTimer;
@@ -62,7 +65,36 @@ class _ReaderScreenState extends State<ReaderScreen> {
         chapterIndex: _chapterIdx,
       );
       _syncAutoTurnTimer();
+      _ensureCurrentChapterLoaded();
     });
+  }
+
+  Future<void> _ensureCurrentChapterLoaded({bool forceReload = false}) async {
+    final novel = widget.controller.findNovel(widget.novelId);
+    if (novel == null || novel.chapters.isEmpty) return;
+    final ch = novel.chapters[_chapterIdx.clamp(0, novel.chapters.length - 1)];
+    if (!forceReload && ch.content.trim().isNotEmpty) {
+      if (_onlineError != null) setState(() => _onlineError = null);
+      return;
+    }
+    if (ch.sourceUrl == null || ch.sourceUrl!.isEmpty) return;
+
+    setState(() {
+      _loadingOnlineChapter = true;
+      _onlineError = null;
+    });
+    final reqIdx = _chapterIdx;
+    try {
+      await widget.controller.fetchRemoteChapter(novel.id, ch.index);
+    } catch (e) {
+      if (mounted && _chapterIdx == reqIdx) {
+        setState(() => _onlineError = e.toString());
+      }
+    } finally {
+      if (mounted && _chapterIdx == reqIdx) {
+        setState(() => _loadingOnlineChapter = false);
+      }
+    }
   }
 
   @override
@@ -106,6 +138,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
       _chapterIdx = safe;
       _currentPage = 0;
       _speedWordIdx = 0;
+      _onlineError = null;
+      _showTranslation = false;
     });
     if (_scrollCtrl.hasClients) _scrollCtrl.jumpTo(0);
     if (_pageCtrl.hasClients) _pageCtrl.jumpToPage(0);
@@ -113,6 +147,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
       novelId: novel.id,
       chapterIndex: safe,
     );
+    _ensureCurrentChapterLoaded();
   }
 
   List<List<String>> _paginate(List<String> paragraphs, int wordsPerPage) {
@@ -741,16 +776,92 @@ class _ReaderScreenState extends State<ReaderScreen> {
         final wordsRemaining = allWords.length * (1 - (_currentPage / 4).clamp(0.0, 0.9));
         final minutesLeft = (wordsRemaining / s.wordsPerMinute).ceil().clamp(1, 99);
 
-        final contentBody = Directionality(
-          textDirection: novel.isRtl ? TextDirection.rtl : TextDirection.ltr,
-          child: GestureDetector(
-            behavior: HitTestBehavior.translucent,
-            onTap: () => setState(() => _chromeVisible = !_chromeVisible),
-            child: s.mode == ReaderMode.scroll
-                ? _buildScrollReader(novel, ch, paragraphs, highlightMap, ttsActiveHere, textStyle, p, s)
-                : _buildPagedReader(novel, ch, paragraphs, highlightMap, ttsActiveHere, textStyle, p, s),
-          ),
-        );
+        final contentBody = _loadingOnlineChapter
+            ? Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    CircularProgressIndicator(color: p.accent),
+                    const SizedBox(height: 16),
+                    Text(
+                      'Streaming chapter from ${novel.sourceName}…',
+                      style: TextStyle(color: p.textPrimary, fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      ch.title,
+                      style: TextStyle(color: p.textSecondary, fontSize: 12.5),
+                    ),
+                  ],
+                ),
+              )
+            : (_onlineError != null && ch.content.trim().isEmpty)
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(28),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 440),
+                        child: Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(22),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.cloud_off_rounded, size: 44, color: p.accent),
+                                const SizedBox(height: 12),
+                                Text(
+                                  'Couldn\'t load chapter online',
+                                  style: TextStyle(
+                                    color: p.textPrimary,
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  _onlineError!,
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(color: p.textSecondary, fontSize: 12.8, height: 1.45),
+                                ),
+                                const SizedBox(height: 18),
+                                Wrap(
+                                  spacing: 10,
+                                  runSpacing: 8,
+                                  alignment: WrapAlignment.center,
+                                  children: [
+                                    FilledButton.icon(
+                                      onPressed: () => _ensureCurrentChapterLoaded(forceReload: true),
+                                      icon: const Icon(Icons.refresh, size: 16),
+                                      label: const Text('Retry'),
+                                    ),
+                                    if (ch.sourceUrl != null)
+                                      OutlinedButton.icon(
+                                        onPressed: () => launchUrl(
+                                          Uri.parse(ch.sourceUrl!),
+                                          mode: LaunchMode.externalApplication,
+                                        ),
+                                        icon: const Icon(Icons.open_in_new, size: 16),
+                                        label: const Text('Open in Browser'),
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  )
+                : Directionality(
+                    textDirection: novel.isRtl ? TextDirection.rtl : TextDirection.ltr,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      onTap: () => setState(() => _chromeVisible = !_chromeVisible),
+                      child: s.mode == ReaderMode.scroll
+                          ? _buildScrollReader(novel, ch, paragraphs, highlightMap, ttsActiveHere, textStyle, p, s)
+                          : _buildPagedReader(novel, ch, paragraphs, highlightMap, ttsActiveHere, textStyle, p, s),
+                    ),
+                  );
 
         return Scaffold(
           backgroundColor: p.readerBg,
@@ -805,6 +916,27 @@ class _ReaderScreenState extends State<ReaderScreen> {
                               ],
                             ),
                           ),
+                          if (ch.sourceUrl != null && !ch.isDownloaded)
+                            IconButton(
+                              tooltip: 'Save chapter offline',
+                              icon: Icon(Icons.cloud_download_outlined, color: p.accent),
+                              onPressed: () async {
+                                try {
+                                  await c.fetchRemoteChapter(novel.id, ch.index, saveOffline: true);
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(content: Text('Chapter saved offline.')),
+                                    );
+                                  }
+                                } catch (e) {
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(content: Text('$e')),
+                                    );
+                                  }
+                                }
+                              },
+                            ),
                           IconButton(
                             tooltip: 'Story Recap',
                             icon: Icon(Icons.auto_awesome_outlined, color: p.accent),

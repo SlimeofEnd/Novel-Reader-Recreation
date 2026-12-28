@@ -321,6 +321,54 @@ class SettingsScreen extends StatelessWidget {
             ),
 
             const SizedBox(height: 14),
+            // Online Reading & Scraper Backend Settings
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Online Reading & Scraper',
+                      style: TextStyle(
+                        color: p.textPrimary,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 15.5,
+                      ),
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Save chapters while reading online'),
+                      subtitle: const Text(
+                        'Automatically cache streamed chapters for offline access',
+                      ),
+                      value: s.autoCacheOnlineChapters,
+                      onChanged: (v) => c.updateSettings(
+                        (cfg) => cfg.autoCacheOnlineChapters = v,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    TextFormField(
+                      initialValue: s.corsProxyUrl,
+                      onChanged: (v) =>
+                          c.updateSettings((cfg) => cfg.corsProxyUrl = v),
+                      decoration: const InputDecoration(
+                        labelText: 'Optional Proxy URL (for Web CORS)',
+                        hintText: 'e.g. https://your-proxy/?url={url}',
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Android, iOS, and Windows fetch websites directly. Leave blank unless you use the Web build with restricted sites.',
+                      style: TextStyle(color: p.textSecondary, fontSize: 11.5),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 14),
             // Scoped Backup & Restore
             Card(
               child: Padding(

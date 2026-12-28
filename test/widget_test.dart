@@ -106,8 +106,9 @@ Bright constellations rose above the calm indigo horizon.''';
       );
       expect(novel.title, 'Starlight Courier');
       expect(novel.author, 'J. Rowan');
-      expect(novel.chapters.length, 2);
-      expect(novel.chapters[1].sourceUrl, 'https://www.royalroad.com/fiction/1/chapter-2');
+      expect(novel.chapters.length, 1);
+      expect(novel.chapters.first.sourceUrl, 'https://www.royalroad.com/fiction/1/chapter-2');
+      expect(novel.chapters.first.isDownloaded, isFalse);
     });
 
     test('OpdsService parses Atom catalog entries', () {
@@ -198,7 +199,7 @@ Bright constellations rose above the calm indigo horizon.''';
 
       await tester.tap(find.byIcon(Icons.add_link_outlined));
       await tester.pumpAndSettle();
-      expect(find.text('Paste Novel URL'), findsOneWidget);
+      expect(find.text('Scrape & Preview'), findsOneWidget);
 
       await tester.tap(find.byIcon(Icons.headphones_outlined));
       await tester.pumpAndSettle();
@@ -211,7 +212,7 @@ Bright constellations rose above the calm indigo horizon.''';
       // Go back to Library and open the Reader screen
       await tester.tap(find.byIcon(Icons.auto_stories_outlined));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Read'));
+      await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
       expect(find.text('Passage Tools'), findsNothing);
       expect(find.byTooltip('Story Recap'), findsOneWidget);

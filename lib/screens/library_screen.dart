@@ -520,88 +520,144 @@ class _ContinueHeroCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = palette;
     final chapter = novel.currentChapter;
+    final pct = (novel.progress * 100).round();
     return Container(
-      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(18),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            p.surface,
-            Color.lerp(p.surface, p.accent, 0.1)!,
-          ],
-        ),
+        borderRadius: BorderRadius.circular(20),
+        color: p.surface,
         border: Border.all(color: p.border),
       ),
-      child: Row(
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
         children: [
-          BookCover(
-            novel: novel,
-            width: 72,
-            height: 104,
-            borderRadius: 10,
-            showProgress: true,
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'CONTINUE READING',
-                  style: TextStyle(
-                    color: p.accent,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 1.0,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  novel.displayTitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: p.textPrimary,
-                    fontSize: 17,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  chapter?.title ?? 'Chapter 1',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: p.textSecondary, fontSize: 12.5),
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    FilledButton.icon(
-                      onPressed: onRead,
-                      style: FilledButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 18, vertical: 10),
-                        minimumSize: Size.zero,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                      icon: const Icon(Icons.menu_book, size: 16),
-                      label: const Text('Read', style: TextStyle(fontSize: 13)),
-                    ),
-                    const SizedBox(width: 10),
-                    OutlinedButton.icon(
-                      onPressed: onListen,
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 10),
-                        minimumSize: Size.zero,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                      icon: Icon(Icons.headphones, size: 16, color: p.accent),
-                      label: const Text('Listen', style: TextStyle(fontSize: 13)),
-                    ),
+          if (novel.coverAsset != null || novel.coverUrl != null)
+            Positioned.fill(
+              child: Opacity(
+                opacity: p.brightness == Brightness.dark ? 0.14 : 0.08,
+                child: novel.coverAsset != null
+                    ? Image.asset(novel.coverAsset!, fit: BoxFit.cover)
+                    : Image.network(novel.coverUrl!, fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => const SizedBox.shrink()),
+              ),
+            ),
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.centerLeft,
+                  end: Alignment.centerRight,
+                  colors: [
+                    p.surface.withValues(alpha: 0.94),
+                    Color.lerp(p.surface, p.accent, 0.12)!.withValues(alpha: 0.86),
                   ],
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(15),
+            child: Row(
+              children: [
+                BookCover(
+                  novel: novel,
+                  width: 78,
+                  height: 112,
+                  borderRadius: 12,
+                  showProgress: true,
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Text(
+                            'CONTINUE READING',
+                            style: TextStyle(
+                              color: p.accent,
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1.0,
+                            ),
+                          ),
+                          const Spacer(),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: p.accentSoft,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              'Ch ${novel.currentChapterIndex + 1}/${novel.chapters.length} · $pct%',
+                              style: TextStyle(
+                                color: p.accent,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 5),
+                      Text(
+                        novel.displayTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: p.textPrimary,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.3,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        chapter?.title ?? 'Chapter 1',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: p.textSecondary, fontSize: 12.5),
+                      ),
+                      const SizedBox(height: 8),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(4),
+                        child: LinearProgressIndicator(
+                          value: novel.progress,
+                          minHeight: 4,
+                          backgroundColor: p.surfaceElevated,
+                          valueColor: AlwaysStoppedAnimation(p.accent),
+                        ),
+                      ),
+                      const SizedBox(height: 11),
+                      Row(
+                        children: [
+                          FilledButton.icon(
+                            onPressed: onRead,
+                            style: FilledButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 18, vertical: 10),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            icon: const Icon(Icons.menu_book, size: 16),
+                            label: const Text('Continue', style: TextStyle(fontSize: 13)),
+                          ),
+                          const SizedBox(width: 10),
+                          OutlinedButton.icon(
+                            onPressed: onListen,
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 15, vertical: 10),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            icon: Icon(Icons.headphones, size: 16, color: p.accent),
+                            label: const Text('Listen', style: TextStyle(fontSize: 13)),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),

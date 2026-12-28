@@ -46,6 +46,9 @@ class ReaderSettings {
     this.aiEndpoint = 'https://api.openai.com/v1/chat/completions',
     this.aiModel = 'gpt-4o-mini',
     this.aiApiKey = '',
+    // Scraper / online reading settings
+    this.autoCacheOnlineChapters = true,
+    this.corsProxyUrl = '',
     // Navigation customization (4, 5, or 6 tabs)
     List<NavTabId>? visibleTabs,
   }) : visibleTabs = visibleTabs ??
@@ -89,6 +92,8 @@ class ReaderSettings {
   String aiEndpoint;
   String aiModel;
   String aiApiKey;
+  bool autoCacheOnlineChapters;
+  String corsProxyUrl;
 
   List<NavTabId> visibleTabs;
 
@@ -123,6 +128,8 @@ class ReaderSettings {
         'aiEndpoint': aiEndpoint,
         'aiModel': aiModel,
         'aiApiKey': aiApiKey,
+        'autoCacheOnlineChapters': autoCacheOnlineChapters,
+        'corsProxyUrl': corsProxyUrl,
         'visibleTabs': visibleTabs.map((e) => e.name).toList(),
       };
 
@@ -183,6 +190,8 @@ class ReaderSettings {
           'https://api.openai.com/v1/chat/completions',
       aiModel: json['aiModel'] as String? ?? 'gpt-4o-mini',
       aiApiKey: json['aiApiKey'] as String? ?? '',
+      autoCacheOnlineChapters: json['autoCacheOnlineChapters'] as bool? ?? true,
+      corsProxyUrl: json['corsProxyUrl'] as String? ?? '',
       visibleTabs: (rawTabs != null && rawTabs.length >= 4 && rawTabs.length <= 6)
           ? rawTabs
           : null,

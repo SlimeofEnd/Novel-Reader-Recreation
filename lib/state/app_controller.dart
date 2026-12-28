@@ -71,6 +71,19 @@ class AppController extends ChangeNotifier {
   int ttsSessionsCount = 0;
   int importsCount = 0;
 
+  // Live batch download state
+  String? downloadingNovelId;
+  int downloadDone = 0;
+  int downloadTotal = 0;
+  int downloadFailed = 0;
+  String downloadStatus = '';
+  bool _cancelDownloadRequested = false;
+
+  bool get isDownloading => downloadingNovelId != null;
+
+  double get downloadProgress =>
+      downloadTotal <= 0 ? 0 : (downloadDone / downloadTotal).clamp(0.0, 1.0);
+
   void _onTtsChanged() => notifyListeners();
 
   Future<void> init() async {
@@ -91,6 +104,8 @@ class AppController extends ChangeNotifier {
       sessions = buildSeedSessions();
       await _persistAll();
     }
+
+    _webImporter.corsProxyUrl = settings.corsProxyUrl;
 
     tts.updateConfig(
       newRate: settings.ttsRate,
@@ -213,8 +228,29 @@ class AppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<Novel> importWebNovel(String url) async {
-    final novel = await _webImporter.importFromUrl(url);
+  Future<Novel> previewNovelFromUrl(String url, {int maxTocPages = 8}) {
+    _webImporter.corsProxyUrl = settings.corsProxyUrl;
+    return _webImporter.importFromUrl(url, maxTocPages: maxTocPages);
+  }
+
+  Future<Novel> addScrapedNovel(Novel novel) async {
+    // Deduplicate by sourceUrl if already on shelf
+    final existing = (novel.sourceUrl != null)
+        ? novels
+            .where((n) => !n.isRemoved && n.sourceUrl == novel.sourceUrl)
+            .firstOrNull
+        : null;
+    if (existing != null) {
+      existing.title = novel.title;
+      existing.author = novel.author;
+      existing.synopsis = novel.synopsis;
+      if (novel.coverUrl != null) existing.coverUrl = novel.coverUrl;
+      _mergeChapters(existing, novel.chapters);
+      await _storage.saveNovels(novels);
+      notifyListeners();
+      return existing;
+    }
+
     novel.sortOrder = 0;
     for (final n in novels) {
       n.sortOrder += 1;
@@ -227,7 +263,62 @@ class AppController extends ChangeNotifier {
     return novel;
   }
 
-  Future<String> fetchRemoteChapter(String novelId, int chapterIndex) async {
+  Future<Novel> importWebNovel(String url) async {
+    final novel = await previewNovelFromUrl(url);
+    return addScrapedNovel(novel);
+  }
+
+  Future<List<ScrapedSearchResult>> searchSource(CommunitySource source, String query) {
+    _webImporter.corsProxyUrl = settings.corsProxyUrl;
+    return _webImporter.searchSource(source, query);
+  }
+
+  /// Refreshes a web novel's Table of Contents and appends any new chapters without losing progress.
+  Future<int> refreshNovelToc(String novelId) async {
+    final existing = findNovel(novelId);
+    if (existing == null || existing.sourceUrl == null || existing.sourceUrl!.isEmpty) {
+      throw const ScraperException(ScraperErrorKind.invalidUrl, 'No online source URL linked to this title.');
+    }
+    final latest = await previewNovelFromUrl(existing.sourceUrl!, maxTocPages: 12);
+    final added = _mergeChapters(existing, latest.chapters);
+    if (latest.coverUrl != null) existing.coverUrl = latest.coverUrl;
+    await _storage.saveNovels(novels);
+    notifyListeners();
+    return added;
+  }
+
+  int _mergeChapters(Novel target, List<Chapter> incoming) {
+    final knownUrls = target.chapters
+        .map((c) => c.sourceUrl)
+        .whereType<String>()
+        .toSet();
+    final knownTitles = target.chapters
+        .map((c) => c.title.trim().toLowerCase())
+        .toSet();
+    int added = 0;
+    for (final ch in incoming) {
+      final hasUrl = ch.sourceUrl != null && knownUrls.contains(ch.sourceUrl);
+      final hasTitle = knownTitles.contains(ch.title.trim().toLowerCase());
+      if (hasUrl || (ch.sourceUrl == null && hasTitle)) continue;
+      target.chapters.add(Chapter(
+        id: ch.id,
+        index: target.chapters.length,
+        title: ch.title,
+        content: ch.content,
+        sourceUrl: ch.sourceUrl,
+        isDownloaded: ch.isDownloaded,
+      ));
+      added++;
+    }
+    return added;
+  }
+
+  /// Ensures chapter prose is available — streams online if missing, and optionally saves offline.
+  Future<String> fetchRemoteChapter(
+    String novelId,
+    int chapterIndex, {
+    bool? saveOffline,
+  }) async {
     final n = findNovel(novelId);
     if (n == null || chapterIndex < 0 || chapterIndex >= n.chapters.length) {
       throw Exception('Chapter not found.');
@@ -236,12 +327,82 @@ class AppController extends ChangeNotifier {
     if (ch.sourceUrl == null || ch.sourceUrl!.isEmpty) {
       throw Exception('No source URL linked to this chapter.');
     }
+    _webImporter.corsProxyUrl = settings.corsProxyUrl;
     final text = await _webImporter.fetchChapterContent(ch.sourceUrl!);
     ch.content = text;
-    ch.isDownloaded = true;
-    await _storage.saveNovels(novels);
+    final shouldPersist = saveOffline ?? settings.autoCacheOnlineChapters;
+    ch.isDownloaded = shouldPersist;
+    if (shouldPersist) {
+      await _storage.saveNovels(novels);
+    }
     notifyListeners();
     return text;
+  }
+
+  /// Batch-downloads chapters sequentially with live progress updates and cancel support.
+  Future<void> downloadBatch(
+    String novelId, {
+    int? maxCount,
+    bool unreadOnly = false,
+  }) async {
+    if (isDownloading) return;
+    final n = findNovel(novelId);
+    if (n == null) return;
+
+    final queue = n.chapters.where((ch) {
+      if (ch.isDownloaded && ch.content.trim().isNotEmpty) return false;
+      if (unreadOnly && ch.isRead) return false;
+      return ch.sourceUrl != null && ch.sourceUrl!.isNotEmpty;
+    }).toList();
+
+    final targets = (maxCount != null && maxCount > 0)
+        ? queue.take(maxCount).toList()
+        : queue;
+    if (targets.isEmpty) return;
+
+    downloadingNovelId = novelId;
+    downloadDone = 0;
+    downloadTotal = targets.length;
+    downloadFailed = 0;
+    downloadStatus = 'Starting download…';
+    _cancelDownloadRequested = false;
+    notifyListeners();
+
+    _webImporter.corsProxyUrl = settings.corsProxyUrl;
+
+    for (final ch in targets) {
+      if (_cancelDownloadRequested) {
+        downloadStatus = 'Cancelled ($downloadDone saved)';
+        break;
+      }
+      downloadStatus = 'Downloading Ch ${ch.index + 1}: ${ch.title}';
+      notifyListeners();
+      try {
+        final text = await _webImporter.fetchChapterContent(ch.sourceUrl!);
+        ch.content = text;
+        ch.isDownloaded = true;
+      } catch (_) {
+        downloadFailed++;
+      }
+      downloadDone++;
+      if (downloadDone % 3 == 0 || downloadDone == downloadTotal) {
+        await _storage.saveNovels(novels);
+      }
+      notifyListeners();
+      // Polite pacing to reduce 429 rate limiting on community sites
+      if (!_cancelDownloadRequested && downloadDone < downloadTotal) {
+        await Future<void>.delayed(const Duration(milliseconds: 350));
+      }
+    }
+
+    await _storage.saveNovels(novels);
+    downloadingNovelId = null;
+    notifyListeners();
+  }
+
+  void cancelBatchDownload() {
+    _cancelDownloadRequested = true;
+    notifyListeners();
   }
 
   Future<Novel> importLocalFile({
@@ -691,6 +852,7 @@ class AppController extends ChangeNotifier {
 
   Future<void> updateSettings(void Function(ReaderSettings s) mutate) async {
     mutate(settings);
+    _webImporter.corsProxyUrl = settings.corsProxyUrl;
     tts.updateConfig(
       newRate: settings.ttsRate,
       newPitch: settings.ttsPitch,

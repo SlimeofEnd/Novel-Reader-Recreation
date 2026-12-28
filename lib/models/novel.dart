@@ -187,6 +187,8 @@ class Novel {
     this.coverColorHex = 0xFF2E3A59,
     this.sourceName = 'Local Library',
     this.sourceUrl,
+    this.language = 'en',
+    this.tocComplete = true,
     this.format = BookFormat.webNovel,
     this.status = ReadingStatus.reading,
     this.genres = const [],
@@ -223,6 +225,8 @@ class Novel {
   int coverColorHex;
   String sourceName;
   String? sourceUrl;
+  String language;
+  bool tocComplete;
   BookFormat format;
   ReadingStatus status;
   List<String> genres;
@@ -245,6 +249,8 @@ class Novel {
   List<CharacterEntry> characters;
 
   bool get isBook => format != BookFormat.webNovel;
+
+  bool get isOnlineSource => sourceUrl != null && sourceUrl!.startsWith('http');
 
   int get downloadedCount => chapters.where((c) => c.isDownloaded).length;
 
@@ -285,6 +291,8 @@ class Novel {
         'coverColorHex': coverColorHex,
         'sourceName': sourceName,
         'sourceUrl': sourceUrl,
+        'language': language,
+        'tocComplete': tocComplete,
         'format': format.name,
         'status': status.name,
         'genres': genres,
@@ -319,6 +327,8 @@ class Novel {
         coverColorHex: json['coverColorHex'] as int? ?? 0xFF2E3A59,
         sourceName: json['sourceName'] as String? ?? 'Local Library',
         sourceUrl: json['sourceUrl'] as String?,
+        language: json['language'] as String? ?? 'en',
+        tocComplete: json['tocComplete'] as bool? ?? true,
         format: BookFormat.values.firstWhere(
           (e) => e.name == json['format'],
           orElse: () => BookFormat.webNovel,
